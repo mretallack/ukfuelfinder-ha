@@ -27,9 +27,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         fallback_lon=entry.data[CONF_LONGITUDE],
     )
 
-    await coordinator.async_config_entry_first_refresh()
+    # Issue #31: the first refresh downloads every UK station price and can take
+    # minutes. Run it in the background so Home Assistant startup is not blocked;
+    # the sensor platform picks the data up from the coordinator listener.
+    entry.async_create_background_task(
+        hass,
+        coordinator.async_refresh(),
+        "ukfuelfinder_first_refresh",
+    )
 
-    # Start listening for location changes (after first refresh)
+    # Start listening for location changes
     await coordinator.location_manager.async_start()
 
     hass.data[DOMAIN][entry.entry_id] = coordinator
