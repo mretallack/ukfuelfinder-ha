@@ -271,6 +271,10 @@ async def test_reconfigure_static_to_dynamic(hass):
     assert entry.data["location_source"] == "person.mark"
     assert entry.data["radius"] == 10.0
 
+    # The reconfigure flow reloads the entry in the background; let the reload
+    # settle so teardown can unload the entry cleanly.
+    await hass.async_block_till_done(wait_background_tasks=True)
+
 
 async def test_reconfigure_dynamic_to_static(hass):
     """Test reconfigure flow switching from dynamic to static."""
@@ -321,6 +325,10 @@ async def test_reconfigure_dynamic_to_static(hass):
     assert entry.data["location_source"] == "static"
     assert entry.data[CONF_LATITUDE] == 52.5
 
+    # The reconfigure flow reloads the entry in the background; let the reload
+    # settle so teardown can unload the entry cleanly.
+    await hass.async_block_till_done(wait_background_tasks=True)
+
 
 async def test_reconfigure_backward_compat_no_location_source(hass):
     """Test reconfigure with old entry that has no location_source key."""
@@ -367,3 +375,7 @@ async def test_reconfigure_backward_compat_no_location_source(hass):
 
     assert result["type"] == FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
+
+    # The reconfigure flow reloads the entry in the background; let the reload
+    # settle so teardown can unload the entry cleanly.
+    await hass.async_block_till_done(wait_background_tasks=True)
