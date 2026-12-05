@@ -324,7 +324,14 @@ You can add multiple UK Fuel Finder entries with the same API credentials:
 - One **static** entry (e.g., monitoring stations near home)
 - Multiple **dynamic** entries (e.g., tracking different family members)
 
-Each entry gets its own **cheapest** sensors, named after that entry's own location: the tracked person or device for a dynamic entry, `Cheapest Fuel Prices` for a static one. **Station** sensors are named after the station itself, so two entries that see the same station produce the same entity ID — the later one gets `_2` appended.
+Each entry gets its own **cheapest** sensors, named after that entry's own location: the tracked person or device for a dynamic entry, `Cheapest Fuel Prices` for a static one. **Station** sensors are named after the station itself, so two entries that see the same station want the same entity ID — the later one gets `_2` appended.
+
+An entity ID is assigned once, when the entity is first registered, and Home Assistant keeps it from then on: restarts and upgrades do not re-derive it, so the ID a sensor has today is the ID it keeps. A `_2` suffix only appears when a *new* entity is registered and the ID it would derive is already taken, which happens in two cases:
+
+- adding another entry on the same credentials that sees the same stations, or
+- deleting and re-adding a config entry — its sensors are created fresh and derive their IDs again.
+
+The **cheapest** sensors never collide, because they are named after the entry's own location rather than after a station. If you do want a different ID, rename the sensor in *Settings → Devices & Services → Entities*: the rename sticks and its history follows it. Home Assistant moves the sensor's long-term statistics across too, unless a statistic already exists under the ID you are renaming it to, in which case the move is skipped and the statistics graph can show a gap.
 
 Entries that share the same API credentials also share a single API client, and so
 share one OAuth token, one HTTP session and one cache. The national dataset is
