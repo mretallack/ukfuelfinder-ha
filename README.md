@@ -107,7 +107,7 @@ You can change your settings at any time:
 
 The integration creates sensor entities for each fuel type at each station:
 
-- **Entity ID Format**: `sensor.ukfuelfinder_{station_id}_{fuel_type}`
+- **Entity ID Format**: `sensor.<station_name>_<fuel_type>`
 - **State**: Fuel price in pounds (GBP)
 - **Unit**: GBP (British Pounds)
 - **State Class**: `measurement` (enables long-term statistics)
@@ -132,20 +132,28 @@ The integration creates sensor entities for each fuel type at each station:
 
 For each selected fuel type, a "cheapest" sensor shows the lowest price in your area:
 
-- **Entity ID Format**: `sensor.ukfuelfinder_cheapest_{fuel_type}`
+- **Entity ID Format**: `sensor.cheapest_fuel_prices_cheapest_<fuel_type>` for a static entry, or `sensor.<tracked_name>_cheapest_<fuel_type>` for a dynamic one
 - **State**: Lowest price in pounds (GBP)
 - **Attributes**: All details of the station with the cheapest price (including price_last_updated)
 - **Map Integration**: Shows the cheapest station location on maps
 - **Use in Automations**: Navigate to cheapest station, price alerts, etc.
 
 **Example Entities:**
-- `sensor.ukfuelfinder_cheapest_e10` - Cheapest E10 petrol
-- `sensor.ukfuelfinder_cheapest_b7` - Cheapest diesel
+
+| Entity ID | What it shows |
+| --- | --- |
+| `sensor.shell_test_road_e10` | E10 at the station called "Shell Test Road" |
+| `sensor.shell_test_road_b7_standard` | B7 Standard at that station |
+| `sensor.cheapest_fuel_prices_cheapest_e10` | Cheapest E10 near you (static entry) |
+| `sensor.mark_cheapest_e10` | Cheapest E10 near `person.mark` (dynamic entry) |
+
+The station part of the ID is the station's own name, lowercased with spaces turned into underscores. Two stations with the same name, or two entries that see the same station, get `_2`, `_3` and so on added to the later one. If you want a tidier ID, rename the entity in **Settings → Devices & Services → Entities**.
 
 ### Entities
   - Latitude and longitude
   - Phone number
   - Price in pence (for reference)
+  - Fuel type
 
 #### Why `measurement` state class?
 
@@ -157,7 +165,6 @@ Fuel price sensors use `state_class: measurement` instead of `device_class: mone
 - Use price data in the Energy dashboard
 
 While fuel prices are monetary values, they represent **current market rates** (measurements) rather than accumulated costs (totals). This classification follows Home Assistant's best practices for rate-based pricing sensors and enables richer data visualization.
-  - Fuel type
 
 ### Example Automations
 
@@ -168,15 +175,15 @@ automation:
   - alias: "Notify when E10 price drops below £1.40"
     trigger:
       - platform: numeric_state
-        entity_id: sensor.ukfuelfinder_cheapest_e10
+        entity_id: sensor.cheapest_fuel_prices_cheapest_e10
         below: 1.40
     action:
       - service: notify.mobile_app
         data:
           message: >
-            E10 now £{{ states('sensor.ukfuelfinder_cheapest_e10') }} at 
-            {{ state_attr('sensor.ukfuelfinder_cheapest_e10', 'station_name') }}
-            ({{ state_attr('sensor.ukfuelfinder_cheapest_e10', 'distance_km') }}km away)
+            E10 now £{{ states('sensor.cheapest_fuel_prices_cheapest_e10') }} at 
+            {{ state_attr('sensor.cheapest_fuel_prices_cheapest_e10', 'station_name') }}
+            ({{ state_attr('sensor.cheapest_fuel_prices_cheapest_e10', 'distance_km') }}km away)
 ```
 
 #### Navigate to cheapest station
@@ -197,8 +204,8 @@ automation:
               - action: "NAVIGATE"
                 title: "Navigate"
                 uri: >
-                  geo:{{ state_attr('sensor.ukfuelfinder_cheapest_b7', 'latitude') }},
-                  {{ state_attr('sensor.ukfuelfinder_cheapest_b7', 'longitude') }}
+                  geo:{{ state_attr('sensor.cheapest_fuel_prices_cheapest_b7', 'latitude') }},
+                  {{ state_attr('sensor.cheapest_fuel_prices_cheapest_b7', 'longitude') }}
 ```
 
 #### Alert if supermarket station is cheapest
@@ -208,17 +215,17 @@ automation:
   - alias: "Alert when supermarket has cheapest fuel"
     trigger:
       - platform: state
-        entity_id: sensor.ukfuelfinder_cheapest_e10
+        entity_id: sensor.cheapest_fuel_prices_cheapest_e10
     condition:
       - condition: template
         value_template: >
-          {{ state_attr('sensor.ukfuelfinder_cheapest_e10', 'is_supermarket') == true }}
+          {{ state_attr('sensor.cheapest_fuel_prices_cheapest_e10', 'is_supermarket') == true }}
     action:
       - service: notify.mobile_app
         data:
           message: >
             Cheapest E10 is at supermarket: 
-            {{ state_attr('sensor.ukfuelfinder_cheapest_e10', 'station_name') }}
+            {{ state_attr('sensor.cheapest_fuel_prices_cheapest_e10', 'station_name') }}
 ```
 
 #### Alert for stale prices
@@ -232,7 +239,7 @@ automation:
     condition:
       - condition: template
         value_template: >
-          {% set last_updated = state_attr('sensor.ukfuelfinder_cheapest_e10', 'price_last_updated') %}
+          {% set last_updated = state_attr('sensor.cheapest_fuel_prices_cheapest_e10', 'price_last_updated') %}
           {% if last_updated %}
             {{ (now() - as_datetime(last_updated)).days > 7 }}
           {% else %}
@@ -242,7 +249,7 @@ automation:
       - service: notify.mobile_app
         data:
           message: >
-            Price at {{ state_attr('sensor.ukfuelfinder_cheapest_e10', 'station_name') }}
+            Price at {{ state_attr('sensor.cheapest_fuel_prices_cheapest_e10', 'station_name') }}
             hasn't been updated in over 7 days. May be incorrect.
 ```
 
@@ -253,7 +260,7 @@ as a refresh fails:
 ```yaml
     condition:
       - condition: template
-        value_template: "{{ state_attr('sensor.ukfuelfinder_cheapest_e10', 'data_stale') == true }}"
+        value_template: "{{ state_attr('sensor.cheapest_fuel_prices_cheapest_e10', 'data_stale') == true }}"
 ```
 
 ### Example Dashboard Card
@@ -262,12 +269,12 @@ as a refresh fails:
 type: entities
 title: Nearby Fuel Stations
 entities:
-  - entity: sensor.ukfuelfinder_12345_unleaded
-    name: Shell - Unleaded
-  - entity: sensor.ukfuelfinder_12345_diesel
+  - entity: sensor.shell_test_road_e10
+    name: Shell - E10
+  - entity: sensor.shell_test_road_b7
     name: Shell - Diesel
-  - entity: sensor.ukfuelfinder_67890_unleaded
-    name: BP - Unleaded
+  - entity: sensor.tesco_extra_e10
+    name: Tesco - E10
 ```
 
 ### Price History Graph
@@ -276,8 +283,8 @@ entities:
 type: history-graph
 title: Fuel Price Trends
 entities:
-  - sensor.ukfuelfinder_12345_unleaded
-  - sensor.ukfuelfinder_67890_unleaded
+  - sensor.shell_test_road_e10
+  - sensor.tesco_extra_e10
 hours_to_show: 168
 ```
 
@@ -288,7 +295,7 @@ Fuel stations can be displayed on the Home Assistant map with gas station icons 
 **UI Method:**
 1. Edit your map card (or create a new one)
 2. Click "Add Entity"
-3. Select a fuel price sensor (e.g., `sensor.ukfuelfinder_12345_unleaded`)
+3. Select a fuel price sensor (e.g., `sensor.shell_test_road_e10`)
 4. Set "Label mode" to "Icon"
 5. Uncheck "Focus" (prevents zooming to the station)
 6. Repeat for other stations
@@ -297,13 +304,13 @@ Fuel stations can be displayed on the Home Assistant map with gas station icons 
 ```yaml
 type: map
 entities:
-  - entity: sensor.ukfuelfinder_12345_unleaded
+  - entity: sensor.shell_test_road_e10
     label_mode: icon
     focus: false
-  - entity: sensor.ukfuelfinder_12345_diesel
+  - entity: sensor.shell_test_road_b7
     label_mode: icon
     focus: false
-  - entity: sensor.ukfuelfinder_67890_unleaded
+  - entity: sensor.tesco_extra_e10
     label_mode: icon
     focus: false
 ```
@@ -316,7 +323,7 @@ You can add multiple UK Fuel Finder entries with the same API credentials:
 - One **static** entry (e.g., monitoring stations near home)
 - Multiple **dynamic** entries (e.g., tracking different family members)
 
-Each entry gets its own set of sensors with unique entity IDs. Sensors from new entries (v1.6.0+) are automatically namespaced to avoid conflicts.
+Each entry gets its own **cheapest** sensors, named after that entry's own location: the tracked person or device for a dynamic entry, `Cheapest Fuel Prices` for a static one. **Station** sensors are named after the station itself, so two entries that see the same station produce the same entity ID — the later one gets `_2` appended.
 
 Entries that share the same API credentials also share a single API client, and so
 share one OAuth token, one HTTP session and one cache. The national dataset is
@@ -330,7 +337,7 @@ If a refresh fails, the last known prices stay on show and are marked with
 have failed (on the 4th failure) the sensors go unavailable again, and they come
 back by themselves as soon as a refresh succeeds.
 
-**Note for upgraders:** Existing entries created before v1.6.0 keep their original sensor entity IDs unchanged. Only newly created entries use the namespaced format. This means your existing dashboards, automations, and history will continue to work without changes.
+**Note for upgraders:** Entries created before v1.6.0 keep the sensor entity IDs they already have, so your existing dashboards, automations and history continue to work without changes. Their unique IDs are unchanged too.
 
 ## Troubleshooting
 
