@@ -72,13 +72,16 @@ async def _refresh(coordinator: UKFuelFinderCoordinator) -> None:
     """Run one refresh, mirroring what the coordinator does after the fetch.
 
     ``_async_update_data`` is called directly (rather than ``async_refresh``) so
-    no refresh timer is left behind for the test harness to trip over.
+    no refresh timer is left behind for the test harness to trip over. The
+    listener hook is called by hand because that is what
+    ``DataUpdateCoordinator._async_refresh`` does around the fetch.
     """
     try:
         coordinator.data = await coordinator._async_update_data()
         coordinator.last_update_success = True
     except UpdateFailed:
         coordinator.last_update_success = False
+    coordinator._async_refresh_finished()
 
 
 def _make_coordinator(hass) -> UKFuelFinderCoordinator:
@@ -223,6 +226,34 @@ async def test_sensor_goes_unavailable_after_too_many_failures(hass, station_fix
     assert coordinator.stale_tolerance_exceeded is True
     assert _make_station_sensor(coordinator).available is False
     assert _make_cheapest_sensor(coordinator).available is False
+
+
+async def test_every_failed_refresh_reaches_the_entities(hass, station_fixture):
+    """Each failure in the run must notify the entities, not just the first.
+
+    Home Assistant only calls the listeners when the success flag flips or the
+    data changes, so without the coordinator's own hook the second and later
+    failures would be silent and a sensor would keep a stale price for ever
+    instead of going unavailable once the tolerance is spent.
+    """
+    nearby, prices = station_fixture
+
+    with patch("ukfuelfinder.FuelFinderClient") as mock_client:
+        client = mock_client.return_value
+        client.search_by_location = lambda *args, **kwargs: nearby
+        client.get_all_pfs_prices = lambda: prices
+
+        coordinator = _make_coordinator(hass)
+        await _refresh(coordinator)
+
+        seen: list[int] = []
+        coordinator.async_add_listener(lambda: seen.append(coordinator.consecutive_failures))
+
+        client.search_by_location = MagicMock(side_effect=RuntimeError("Network down"))
+        for _ in range(MAX_STALE_REFRESHES + 1):
+            await _refresh(coordinator)
+
+    assert seen == list(range(1, MAX_STALE_REFRESHES + 2))
 
 
 async def test_a_timeout_counts_as_a_failed_refresh(hass, station_fixture):

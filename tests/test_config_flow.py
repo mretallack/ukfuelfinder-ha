@@ -379,3 +379,203 @@ async def test_reconfigure_backward_compat_no_location_source(hass):
     # The reconfigure flow reloads the entry in the background; let the reload
     # settle so teardown can unload the entry cleanly.
     await hass.async_block_till_done(wait_background_tasks=True)
+
+
+# ── Reauth tests ──
+
+
+def _add_existing_entry(hass, **overrides):
+    """Add an entry shaped like one the config flow created."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    data = {
+        CONF_CLIENT_ID: "test_id",
+        CONF_CLIENT_SECRET: "test_secret",
+        "environment": "test",
+        CONF_LATITUDE: 51.5074,
+        CONF_LONGITUDE: -0.1278,
+        "radius": 5.0,
+        "update_interval": 30,
+        "fuel_types": ["e10"],
+        "location_source": "static",
+    }
+    data.update(overrides)
+    entry = MockConfigEntry(domain=DOMAIN, data=data)
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def test_reauth_flow_updates_the_credentials(hass):
+    """An auth failure must be fixable without deleting the entry.
+
+    The coordinator raises ConfigEntryAuthFailed when the API rejects the
+    credentials, which asks Home Assistant to start this flow.
+    """
+    entry = _add_existing_entry(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_REAUTH, "entry_id": entry.entry_id},
+    )
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "reauth_confirm"
+
+    with patch("ukfuelfinder.FuelFinderClient") as mock_client:
+        mock_client.return_value.get_all_pfs_info = lambda: []
+
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {CONF_CLIENT_ID: "new_id", CONF_CLIENT_SECRET: "new_secret"},
+        )
+
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert entry.data[CONF_CLIENT_ID] == "new_id"
+    assert entry.data[CONF_CLIENT_SECRET] == "new_secret"
+    # The rest of the configuration must survive the reauth untouched.
+    assert entry.data[CONF_LATITUDE] == 51.5074
+    assert entry.data["radius"] == 5.0
+
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_reauth_flow_rejects_bad_credentials(hass):
+    """Bad credentials must show the form again, not change the entry."""
+    entry = _add_existing_entry(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_REAUTH, "entry_id": entry.entry_id},
+    )
+
+    with patch("ukfuelfinder.FuelFinderClient") as mock_client:
+        mock_client.return_value.get_all_pfs_info = lambda: (_ for _ in ()).throw(
+            Exception("Unauthorized")
+        )
+
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {CONF_CLIENT_ID: "bad_id", CONF_CLIENT_SECRET: "bad_secret"},
+        )
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "reauth_confirm"
+    assert result["errors"] == {"base": "invalid_auth"}
+    assert entry.data[CONF_CLIENT_ID] == "test_id"
+
+
+# ── Remaining validation branches ──
+
+
+async def test_user_flow_dynamic_no_fuel_types_error(hass):
+    """The dynamic step rejects an empty fuel selection too."""
+    with patch("ukfuelfinder.FuelFinderClient") as mock_client:
+        mock_client.return_value.get_all_pfs_info = lambda: []
+
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_CLIENT_ID: "test_id",
+                CONF_CLIENT_SECRET: "test_secret",
+                "environment": "test",
+                "location_mode": "dynamic",
+            },
+        )
+
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                "location_source": "person.mark",
+                "radius": 5.0,
+                "update_interval": 30,
+                "fuel_types": [],
+            },
+        )
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "location_dynamic"
+    assert result["errors"] == {"base": "no_fuel_types"}
+
+
+async def test_reconfigure_static_no_fuel_types_error(hass):
+    """The static reconfigure step rejects an empty fuel selection."""
+    entry = _add_existing_entry(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"location_mode": "static"}
+    )
+    assert result["step_id"] == "reconfigure_static"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            CONF_LATITUDE: 51.5074,
+            CONF_LONGITUDE: -0.1278,
+            "radius": 5.0,
+            "update_interval": 30,
+            "fuel_types": [],
+        },
+    )
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "reconfigure_static"
+    assert result["errors"] == {"base": "no_fuel_types"}
+
+
+async def test_reconfigure_dynamic_rejects_empty_fuel_types(hass):
+    """The dynamic reconfigure step rejects an empty fuel selection."""
+    entry = _add_existing_entry(hass, location_source="person.mark")
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"location_mode": "dynamic"}
+    )
+    assert result["step_id"] == "reconfigure_dynamic"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            "location_source": "person.mark",
+            "radius": 5.0,
+            "update_interval": 30,
+            "fuel_types": [],
+        },
+    )
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": "no_fuel_types"}
+
+
+async def test_reconfigure_dynamic_rejects_unknown_entity(hass):
+    """The dynamic reconfigure step rejects an entity that does not exist."""
+    entry = _add_existing_entry(hass, location_source="person.mark")
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"location_mode": "dynamic"}
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            "location_source": "person.gone",
+            "radius": 5.0,
+            "update_interval": 30,
+            "fuel_types": ["e10"],
+        },
+    )
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "reconfigure_dynamic"
+    assert result["errors"] == {"base": "entity_not_found"}
+    assert entry.data["location_source"] == "person.mark"
