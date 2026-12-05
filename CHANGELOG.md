@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- Fixed issue #34 where two config entries sharing one set of API credentials could cause recurring HTTP 403 errors and sensors alternating between available and unavailable. Every entry on the same client ID now shares one API client, and so one OAuth token, one HTTP session, one rate limiter and one cache. Fetches for that credential set are serialised, so the second entry reads the first entry's cached response instead of downloading the national dataset again.
+- Fixed issue #33 where each config entry downloaded the whole national station and price dataset on its own schedule, doubling API load for two entries on the same credentials.
+- Fixed issue #35 where a failed refresh blanked out prices that had already been retrieved. The last known good prices are now kept and marked with `data_stale` and `data_last_updated` attributes; sensors go unavailable again after 3 failed refreshes in a row.
+
 ## [1.7.2] - 2026-11-05
 
 ### Fixed

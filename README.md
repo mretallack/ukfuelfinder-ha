@@ -122,6 +122,9 @@ The integration creates sensor entities for each fuel type at each station:
   - All available fuel types
   - Organization name
   - Closure status
+  - **Data freshness** - `data_stale` (`true` when the last refresh failed and the
+    price on show came from an earlier one) and `data_last_updated` (when that
+    successful refresh happened)
 
 ### Cheapest Fuel Sensors
 
@@ -302,6 +305,17 @@ You can add multiple UK Fuel Finder entries with the same API credentials:
 - Multiple **dynamic** entries (e.g., tracking different family members)
 
 Each entry gets its own set of sensors with unique entity IDs. Sensors from new entries (v1.6.0+) are automatically namespaced to avoid conflicts.
+
+Entries that share the same API credentials also share a single API client, and so
+share one OAuth token, one HTTP session and one cache. The national dataset is
+downloaded once per refresh: when two entries refresh at the same time, the second
+one is served from the shared cache instead of downloading again. This keeps you
+well inside the API's rate limits and avoids the HTTP 403 errors that two
+independent clients could trigger against one set of credentials.
+
+If a refresh fails, the last known prices stay on show and are marked with
+`data_stale: true` and `data_last_updated`. After 3 failed refreshes in a row the
+sensors go unavailable again.
 
 **Note for upgraders:** Existing entries created before v1.6.0 keep their original sensor entity IDs unchanged. Only newly created entries use the namespaced format. This means your existing dashboards, automations, and history will continue to work without changes.
 
