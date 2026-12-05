@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -104,6 +104,20 @@ class UKFuelFinderCoordinator(DataUpdateCoordinator):
     def stale_tolerance_exceeded(self) -> bool:
         """Return True once too many refreshes in a row have failed (issue #35)."""
         return self.consecutive_failures > MAX_STALE_REFRESHES
+
+    @callback
+    def _async_refresh_finished(self) -> None:
+        """Let the entities see every failed refresh, not just the first.
+
+        Home Assistant only notifies the listeners when the success flag flips or
+        the data changes, so once a refresh has failed the second and later
+        failures in the run are invisible. Sensor availability depends on how many
+        refreshes have failed in a row (issue #35), so each failure has to reach
+        the entities or a sensor could sit on a stale price for ever instead of
+        going unavailable.
+        """
+        if not self.last_update_success:
+            self.async_update_listeners()
 
     def setup_location_manager(
         self,
