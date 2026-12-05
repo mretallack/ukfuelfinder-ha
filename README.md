@@ -21,7 +21,7 @@ A Home Assistant custom component that integrates with the UK Government Fuel Fi
 - 🔄 **Automatic Updates** - Configurable update intervals (5-1440 minutes)
 - 🔐 **Secure Credential Management** - Easy reauthentication when credentials change
 - 🔗 **Shared API Client** - Entries on the same credentials share one OAuth token, one HTTP session and one cache, so the national dataset is downloaded once per refresh
-- 🕒 **Stale Data Awareness** - The last known prices survive a brief API outage, marked with `data_stale` and `data_last_updated`
+- 🕒 **Stale Data Awareness** - The last known prices survive a brief API outage, marked with `data_stale` and `data_last_updated` (held in memory only — a restart during an outage starts with no prices; see [Entities unavailable](#entities-unavailable))
 - ⚙️ **Reconfigurable** - Change location, radius, and fuel types without re-adding
 
 ## Supported Fuel Types
@@ -126,7 +126,8 @@ The integration creates sensor entities for each fuel type at each station:
   - Closure status
   - **Data freshness** - `data_stale` (`true` when the last refresh failed and the
     price on show came from an earlier one) and `data_last_updated` (when that
-    successful refresh happened)
+    successful refresh happened). Both are in memory only, so a restart during an
+    outage starts with no prices to show.
 
 ### Cheapest Fuel Sensors
 
@@ -335,7 +336,9 @@ independent clients could trigger against one set of credentials.
 If a refresh fails, the last known prices stay on show and are marked with
 `data_stale: true` and `data_last_updated`. Once more than 3 refreshes in a row
 have failed (on the 4th failure) the sensors go unavailable again, and they come
-back by themselves as soon as a refresh succeeds.
+back by themselves as soon as a refresh succeeds. These last known prices are
+held **in memory only**, so restarting Home Assistant during an outage starts with
+no prices to show until the next successful fetch.
 
 **Note for upgraders:** Entries created before v1.6.0 keep the sensor entity IDs they already have, so your existing dashboards, automations and history continue to work without changes. Their unique IDs are unchanged too.
 
@@ -369,9 +372,11 @@ back by themselves as soon as a refresh succeeds.
 After a failed refresh the sensors keep showing the last known prices, marked with
 `data_stale: true`, rather than blanking out. If more than 3 refreshes in a row
 fail the sensors do go unavailable, and they recover on their own at the first
-successful refresh. If they stay unavailable, check `data_last_updated` and the
-logs — see [Authentication errors](#authentication-errors) if the API is rejecting
-your credentials.
+successful refresh. The last known prices are held in memory only, so a restart
+during an outage also leaves the sensors unavailable until a refresh succeeds. If
+they stay unavailable, check `data_last_updated` and the logs — see
+[Authentication errors](#authentication-errors) if the API is rejecting your
+credentials.
 
 ### Changing settings
 
