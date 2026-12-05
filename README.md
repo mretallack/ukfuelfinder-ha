@@ -20,6 +20,8 @@ A Home Assistant custom component that integrates with the UK Government Fuel Fi
 - 🗺️ **Map Integration** - View stations and cheapest prices on your Home Assistant map
 - 🔄 **Automatic Updates** - Configurable update intervals (5-1440 minutes)
 - 🔐 **Secure Credential Management** - Easy reauthentication when credentials change
+- 🔗 **Shared API Client** - Entries on the same credentials share one OAuth token, one HTTP session and one cache, so the national dataset is downloaded once per refresh
+- 🕒 **Stale Data Awareness** - The last known prices survive a brief API outage, marked with `data_stale` and `data_last_updated`
 - ⚙️ **Reconfigurable** - Change location, radius, and fuel types without re-adding
 
 ## Supported Fuel Types
@@ -244,6 +246,16 @@ automation:
             hasn't been updated in over 7 days. May be incorrect.
 ```
 
+That checks how old the *station's* own price is. To react to the integration's
+fetches failing instead, use the `data_stale` attribute, which turns `true` as soon
+as a refresh fails:
+
+```yaml
+    condition:
+      - condition: template
+        value_template: "{{ state_attr('sensor.ukfuelfinder_cheapest_e10', 'data_stale') == true }}"
+```
+
 ### Example Dashboard Card
 
 ```yaml
@@ -314,8 +326,9 @@ well inside the API's rate limits and avoids the HTTP 403 errors that two
 independent clients could trigger against one set of credentials.
 
 If a refresh fails, the last known prices stay on show and are marked with
-`data_stale: true` and `data_last_updated`. After 3 failed refreshes in a row the
-sensors go unavailable again.
+`data_stale: true` and `data_last_updated`. Once more than 3 refreshes in a row
+have failed (on the 4th failure) the sensors go unavailable again, and they come
+back by themselves as soon as a refresh succeeds.
 
 **Note for upgraders:** Existing entries created before v1.6.0 keep their original sensor entity IDs unchanged. Only newly created entries use the namespaced format. This means your existing dashboards, automations, and history will continue to work without changes.
 
@@ -346,6 +359,13 @@ sensors go unavailable again.
 - Check Home Assistant logs for specific error messages
 - The integration will automatically retry on the next update cycle
 
+After a failed refresh the sensors keep showing the last known prices, marked with
+`data_stale: true`, rather than blanking out. If more than 3 refreshes in a row
+fail the sensors do go unavailable, and they recover on their own at the first
+successful refresh. If they stay unavailable, check `data_last_updated` and the
+logs — see [Authentication errors](#authentication-errors) if the API is rejecting
+your credentials.
+
 ### Changing settings
 
 - To change location, radius, or update interval: Click "Configure" on the integration card
@@ -368,7 +388,15 @@ pip install -r requirements-dev.txt
 
 **Run all unit tests:**
 ```bash
-pytest tests/ -v -k "not integration"
+pytest tests/ -v --ignore=tests/test_api_integration.py -k "not integration"
+```
+
+`tests/test_api_integration.py` is a standalone script rather than a pytest module — it exits immediately when API credentials are absent — so it is excluded from the test run.
+
+**Run the tests with a coverage report:**
+```bash
+pytest tests/ --ignore=tests/test_api_integration.py -k "not integration" \
+  --cov=custom_components/ukfuelfinder --cov-report=term-missing
 ```
 
 **Run specific test files:**
@@ -377,6 +405,10 @@ pytest tests/test_config_flow.py -v
 pytest tests/test_coordinator.py -v
 pytest tests/test_sensor.py -v
 pytest tests/test_init.py -v
+pytest tests/test_shared_client.py -v
+pytest tests/test_shared_download_e2e.py -v
+pytest tests/test_stale_data.py -v
+pytest tests/test_startup_blocking.py -v
 ```
 
 **Run integration tests (requires API credentials):**
@@ -388,11 +420,17 @@ pytest tests/test_integration_simple.py -v
 
 ### Test Coverage
 
-- **Config Flow**: User setup, reauthentication, reconfiguration
-- **Coordinator**: API polling, error handling, auth failures
-- **Sensors**: Entity creation, state updates, attributes
+CI runs the suite on Python 3.13 and fails the build if coverage of `custom_components/ukfuelfinder` drops below 90%. It currently sits at 96%.
+
+- **Config Flow**: User setup (static and dynamic), reauthentication, reconfiguration, and the validation branches
+- **Coordinator**: API polling, error handling, auth failures, stale-device cleanup
+- **Sensors**: Entity creation, state updates, attributes, availability, cheapest-price selection
+- **Shared client**: One API client per credential set, separate clients for different client IDs or environments, reference counting across unload, and serialised fetches
+- **Shared download**: End-to-end tests against the real `ukfuelfinder` library with only HTTP stubbed, proving the national dataset is downloaded once per credential set and the second entry reads the first entry's cache
+- **Stale data**: Last known prices kept through a failed refresh, `data_stale` set and cleared, sensors going unavailable once the tolerance is spent
+- **Startup**: Entry setup returning before the first fetch finishes, and a failing first fetch being retried
 - **Integration**: Setup, unload, entry management
-- **API Integration**: Real API calls, data validation
+- **API Integration**: Real API calls, data validation (run separately, needs credentials)
 
 ## Contributing
 
