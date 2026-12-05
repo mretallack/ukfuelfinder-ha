@@ -1,8 +1,9 @@
 # Changelog
 
-## [Unreleased]
+## [1.7.3] - 2026-12-05
 
 ### Fixed
+- Fixed issue #31 where the first data refresh blocked Home Assistant startup for about 4 minutes, because setup waited for the whole UK station price download to finish. The first refresh now runs as a background task, so startup no longer waits for it and the price sensors appear once the data lands. A failed first fetch is logged and retried on the next update interval, rather than raising a setup error.
 - Fixed issue #34 where two config entries sharing one set of API credentials could cause recurring HTTP 403 errors and sensors alternating between available and unavailable. Every entry on the same client ID now shares one API client, and so one OAuth token, one HTTP session, one rate limiter and one cache. Fetches for that credential set are serialised, so the second entry reads the first entry's cached response instead of downloading the national dataset again.
 - Fixed issue #33 where each config entry downloaded the whole national station and price dataset on its own schedule, doubling API load for two entries on the same credentials.
 - Fixed issue #35 where a failed refresh blanked out prices that had already been retrieved. The last known good prices are now kept and marked with `data_stale` and `data_last_updated` attributes; sensors go unavailable again after 3 failed refreshes in a row. The kept prices are held in memory only, so restarting Home Assistant during an outage starts with no prices until a fetch succeeds. Each failed refresh now also notifies the entities, so that run of failures is actually visible: previously Home Assistant only woke the entities when the success flag changed, which left a sensor sitting on a stale price for ever.
