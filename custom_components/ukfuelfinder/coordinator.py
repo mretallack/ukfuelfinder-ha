@@ -4,24 +4,26 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
-from homeassistant.const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, CONF_LATITUDE, CONF_LONGITUDE
+from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
+from .client_pool import async_acquire_client, async_release_client
 from .const import (
     CHEAPEST_DEVICE_ID,
     CONF_CHEAPEST_RADIUS,
-    CONF_ENVIRONMENT,
     CONF_LOCATION_SOURCE,
     CONF_RADIUS,
     CONF_UPDATE_INTERVAL,
     DOMAIN,
     LOCATION_SOURCE_STATIC,
+    MAX_STALE_REFRESHES,
 )
 from .location import LocationManager
 
@@ -46,21 +48,37 @@ def _strip_entry_prefix(entry_id: str, identifier: str) -> str:
 class UKFuelFinderCoordinator(DataUpdateCoordinator):
     """Class to manage fetching UK Fuel Finder data."""
 
-    def __init__(self, hass: HomeAssistant, entry_data: dict[str, Any]) -> None:
-        """Initialize coordinator."""
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry_data: dict[str, Any],
+        client: Any | None = None,
+        fetch_lock: asyncio.Lock | None = None,
+    ) -> None:
+        """Initialize coordinator.
+
+        The API client is shared between every entry that uses the same
+        credentials (issues #33 and #34). It is acquired here unless a caller
+        passes one in.
+        """
         self.entry_data = entry_data
         self.config_entry = None  # Set by __init__.py after coordinator creation
         self.previous_stations: set[str] = set()
         self.missing_stations: dict[str, int] = {}  # station_id -> missing_count
         self.location_manager: LocationManager | None = None
 
-        from ukfuelfinder import FuelFinderClient
+        # Issue #35: freshness bookkeeping for the last known good prices.
+        self.last_successful_update: datetime | None = None
+        self.consecutive_failures = 0
 
-        self.client = FuelFinderClient(
-            client_id=entry_data[CONF_CLIENT_ID],
-            client_secret=entry_data[CONF_CLIENT_SECRET],
-            environment=entry_data[CONF_ENVIRONMENT],
-        )
+        if client is None:
+            client, fetch_lock = async_acquire_client(hass, entry_data)
+            self._owns_client = True
+        else:
+            self._owns_client = False
+
+        self.client = client
+        self._fetch_lock = fetch_lock or asyncio.Lock()
 
         update_interval = timedelta(minutes=entry_data[CONF_UPDATE_INTERVAL])
 
@@ -70,6 +88,22 @@ class UKFuelFinderCoordinator(DataUpdateCoordinator):
             name=DOMAIN,
             update_interval=update_interval,
         )
+
+    def release_client(self) -> None:
+        """Release this entry's reference to the shared API client."""
+        if self._owns_client:
+            async_release_client(self.hass, self.entry_data)
+            self._owns_client = False
+
+    @property
+    def data_is_stale(self) -> bool:
+        """Return True when the last refresh failed and older data is still served."""
+        return self.consecutive_failures > 0 and self.data is not None
+
+    @property
+    def stale_tolerance_exceeded(self) -> bool:
+        """Return True once too many refreshes in a row have failed (issue #35)."""
+        return self.consecutive_failures > MAX_STALE_REFRESHES
 
     def setup_location_manager(
         self,
@@ -159,16 +193,20 @@ class UKFuelFinderCoordinator(DataUpdateCoordinator):
                 latitude = self.entry_data[CONF_LATITUDE]
                 longitude = self.entry_data[CONF_LONGITUDE]
 
-            # Fetch nearby stations
-            nearby_stations = await self.hass.async_add_executor_job(
-                self.client.search_by_location,
-                latitude,
-                longitude,
-                self.entry_data[CONF_RADIUS],
-            )
+            # Fetch nearby stations and prices. The lock is shared by every entry
+            # using the same credentials, so when two entries refresh together the
+            # second one is served from the shared client's cache instead of
+            # downloading the national dataset again (issues #33 and #34).
+            async with self._fetch_lock:
+                nearby_stations = await self.hass.async_add_executor_job(
+                    self.client.search_by_location,
+                    latitude,
+                    longitude,
+                    self.entry_data[CONF_RADIUS],
+                )
 
-            # Fetch all prices
-            all_pfs = await self.hass.async_add_executor_job(self.client.get_all_pfs_prices)
+                # Fetch all prices
+                all_pfs = await self.hass.async_add_executor_job(self.client.get_all_pfs_prices)
 
             # Build station data
             stations = {}
@@ -309,11 +347,18 @@ class UKFuelFinderCoordinator(DataUpdateCoordinator):
 
             self.previous_stations = current_stations
 
+            self.last_successful_update = dt_util.utcnow()
+            self.consecutive_failures = 0
+
             return {"stations": stations}
 
-        except (asyncio.CancelledError, TimeoutError):
+        except asyncio.CancelledError:
+            raise
+        except TimeoutError:
+            self.consecutive_failures += 1
             raise
         except Exception as err:
+            self.consecutive_failures += 1
             if "authentication" in str(err).lower() or "unauthorized" in str(err).lower():
                 raise ConfigEntryAuthFailed(f"Authentication failed: {err}") from err
             raise UpdateFailed(f"Error fetching data: {err}") from err

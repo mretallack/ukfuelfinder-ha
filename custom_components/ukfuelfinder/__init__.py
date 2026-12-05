@@ -58,5 +58,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     if unload_ok:
         hass.data[DOMAIN].pop(entry.entry_id, None)
+        if coordinator is not None:
+            # Drop this entry's reference to the shared API client. The client is
+            # kept until the last entry on the same credentials is unloaded.
+            coordinator.release_client()
 
     return unload_ok

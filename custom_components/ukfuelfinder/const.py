@@ -29,6 +29,10 @@ MAX_RADIUS = 50.0
 MIN_UPDATE_INTERVAL = 5
 MAX_UPDATE_INTERVAL = 1440
 
+# Issue #35: after this many failed refreshes in a row the last known prices are
+# no longer served and the sensors become unavailable again.
+MAX_STALE_REFRESHES = 3
+
 # Fuel types
 # Maps to API fuel type codes (normalized to lowercase with underscores)
 # API returns: E10, E5, B7, B7_STANDARD, B7_PREMIUM, LPG, etc.
