@@ -20,6 +20,8 @@ A Home Assistant custom component that integrates with the UK Government Fuel Fi
 - 🗺️ **Map Integration** - View stations and cheapest prices on your Home Assistant map
 - 🔄 **Automatic Updates** - Configurable update intervals (5-1440 minutes)
 - 🔐 **Secure Credential Management** - Easy reauthentication when credentials change
+- 🔗 **Shared API Client** - Entries on the same credentials share one OAuth token, one HTTP session and one cache, so the national dataset is downloaded once per refresh
+- 🕒 **Stale Data Awareness** - The last known prices survive a brief API outage, marked with `data_stale` and `data_last_updated` (held in memory only — a restart during an outage starts with no prices; see [Entities unavailable](#entities-unavailable))
 - ⚙️ **Reconfigurable** - Change location, radius, and fuel types without re-adding
 
 ## Supported Fuel Types
@@ -105,7 +107,7 @@ You can change your settings at any time:
 
 The integration creates sensor entities for each fuel type at each station:
 
-- **Entity ID Format**: `sensor.ukfuelfinder_{station_id}_{fuel_type}`
+- **Entity ID Format**: `sensor.<station_name>_<fuel_type>`
 - **State**: Fuel price in pounds (GBP)
 - **Unit**: GBP (British Pounds)
 - **State Class**: `measurement` (enables long-term statistics)
@@ -122,25 +124,37 @@ The integration creates sensor entities for each fuel type at each station:
   - All available fuel types
   - Organization name
   - Closure status
+  - **Data freshness** - `data_stale` (`true` when the last refresh failed and the
+    price on show came from an earlier one) and `data_last_updated` (when that
+    successful refresh happened). Both are in memory only, so a restart during an
+    outage starts with no prices to show.
 
 ### Cheapest Fuel Sensors
 
 For each selected fuel type, a "cheapest" sensor shows the lowest price in your area:
 
-- **Entity ID Format**: `sensor.ukfuelfinder_cheapest_{fuel_type}`
+- **Entity ID Format**: `sensor.cheapest_fuel_prices_cheapest_<fuel_type>` for a static entry, or `sensor.<tracked_name>_cheapest_<fuel_type>` for a dynamic one
 - **State**: Lowest price in pounds (GBP)
 - **Attributes**: All details of the station with the cheapest price (including price_last_updated)
 - **Map Integration**: Shows the cheapest station location on maps
 - **Use in Automations**: Navigate to cheapest station, price alerts, etc.
 
 **Example Entities:**
-- `sensor.ukfuelfinder_cheapest_e10` - Cheapest E10 petrol
-- `sensor.ukfuelfinder_cheapest_b7` - Cheapest diesel
+
+| Entity ID | What it shows |
+| --- | --- |
+| `sensor.shell_test_road_e10` | E10 at the station called "Shell Test Road" |
+| `sensor.shell_test_road_b7_standard` | B7 Standard at that station |
+| `sensor.cheapest_fuel_prices_cheapest_e10` | Cheapest E10 near you (static entry) |
+| `sensor.mark_cheapest_e10` | Cheapest E10 near `person.mark` (dynamic entry) |
+
+The station part of the ID is the station's own name, lowercased with spaces turned into underscores. Two stations with the same name, or two entries that see the same station, get `_2`, `_3` and so on added to the later one. If you want a tidier ID, rename the entity in **Settings → Devices & Services → Entities**.
 
 ### Entities
   - Latitude and longitude
   - Phone number
   - Price in pence (for reference)
+  - Fuel type
 
 #### Why `measurement` state class?
 
@@ -152,7 +166,6 @@ Fuel price sensors use `state_class: measurement` instead of `device_class: mone
 - Use price data in the Energy dashboard
 
 While fuel prices are monetary values, they represent **current market rates** (measurements) rather than accumulated costs (totals). This classification follows Home Assistant's best practices for rate-based pricing sensors and enables richer data visualization.
-  - Fuel type
 
 ### Example Automations
 
@@ -163,15 +176,15 @@ automation:
   - alias: "Notify when E10 price drops below £1.40"
     trigger:
       - platform: numeric_state
-        entity_id: sensor.ukfuelfinder_cheapest_e10
+        entity_id: sensor.cheapest_fuel_prices_cheapest_e10
         below: 1.40
     action:
       - service: notify.mobile_app
         data:
           message: >
-            E10 now £{{ states('sensor.ukfuelfinder_cheapest_e10') }} at 
-            {{ state_attr('sensor.ukfuelfinder_cheapest_e10', 'station_name') }}
-            ({{ state_attr('sensor.ukfuelfinder_cheapest_e10', 'distance_km') }}km away)
+            E10 now £{{ states('sensor.cheapest_fuel_prices_cheapest_e10') }} at 
+            {{ state_attr('sensor.cheapest_fuel_prices_cheapest_e10', 'station_name') }}
+            ({{ state_attr('sensor.cheapest_fuel_prices_cheapest_e10', 'distance_km') }}km away)
 ```
 
 #### Navigate to cheapest station
@@ -192,8 +205,8 @@ automation:
               - action: "NAVIGATE"
                 title: "Navigate"
                 uri: >
-                  geo:{{ state_attr('sensor.ukfuelfinder_cheapest_b7', 'latitude') }},
-                  {{ state_attr('sensor.ukfuelfinder_cheapest_b7', 'longitude') }}
+                  geo:{{ state_attr('sensor.cheapest_fuel_prices_cheapest_b7', 'latitude') }},
+                  {{ state_attr('sensor.cheapest_fuel_prices_cheapest_b7', 'longitude') }}
 ```
 
 #### Alert if supermarket station is cheapest
@@ -203,17 +216,17 @@ automation:
   - alias: "Alert when supermarket has cheapest fuel"
     trigger:
       - platform: state
-        entity_id: sensor.ukfuelfinder_cheapest_e10
+        entity_id: sensor.cheapest_fuel_prices_cheapest_e10
     condition:
       - condition: template
         value_template: >
-          {{ state_attr('sensor.ukfuelfinder_cheapest_e10', 'is_supermarket') == true }}
+          {{ state_attr('sensor.cheapest_fuel_prices_cheapest_e10', 'is_supermarket') == true }}
     action:
       - service: notify.mobile_app
         data:
           message: >
             Cheapest E10 is at supermarket: 
-            {{ state_attr('sensor.ukfuelfinder_cheapest_e10', 'station_name') }}
+            {{ state_attr('sensor.cheapest_fuel_prices_cheapest_e10', 'station_name') }}
 ```
 
 #### Alert for stale prices
@@ -227,7 +240,7 @@ automation:
     condition:
       - condition: template
         value_template: >
-          {% set last_updated = state_attr('sensor.ukfuelfinder_cheapest_e10', 'price_last_updated') %}
+          {% set last_updated = state_attr('sensor.cheapest_fuel_prices_cheapest_e10', 'price_last_updated') %}
           {% if last_updated %}
             {{ (now() - as_datetime(last_updated)).days > 7 }}
           {% else %}
@@ -237,8 +250,18 @@ automation:
       - service: notify.mobile_app
         data:
           message: >
-            Price at {{ state_attr('sensor.ukfuelfinder_cheapest_e10', 'station_name') }}
+            Price at {{ state_attr('sensor.cheapest_fuel_prices_cheapest_e10', 'station_name') }}
             hasn't been updated in over 7 days. May be incorrect.
+```
+
+That checks how old the *station's* own price is. To react to the integration's
+fetches failing instead, use the `data_stale` attribute, which turns `true` as soon
+as a refresh fails:
+
+```yaml
+    condition:
+      - condition: template
+        value_template: "{{ state_attr('sensor.cheapest_fuel_prices_cheapest_e10', 'data_stale') == true }}"
 ```
 
 ### Example Dashboard Card
@@ -247,12 +270,12 @@ automation:
 type: entities
 title: Nearby Fuel Stations
 entities:
-  - entity: sensor.ukfuelfinder_12345_unleaded
-    name: Shell - Unleaded
-  - entity: sensor.ukfuelfinder_12345_diesel
+  - entity: sensor.shell_test_road_e10
+    name: Shell - E10
+  - entity: sensor.shell_test_road_b7
     name: Shell - Diesel
-  - entity: sensor.ukfuelfinder_67890_unleaded
-    name: BP - Unleaded
+  - entity: sensor.tesco_extra_e10
+    name: Tesco - E10
 ```
 
 ### Price History Graph
@@ -261,8 +284,8 @@ entities:
 type: history-graph
 title: Fuel Price Trends
 entities:
-  - sensor.ukfuelfinder_12345_unleaded
-  - sensor.ukfuelfinder_67890_unleaded
+  - sensor.shell_test_road_e10
+  - sensor.tesco_extra_e10
 hours_to_show: 168
 ```
 
@@ -273,7 +296,7 @@ Fuel stations can be displayed on the Home Assistant map with gas station icons 
 **UI Method:**
 1. Edit your map card (or create a new one)
 2. Click "Add Entity"
-3. Select a fuel price sensor (e.g., `sensor.ukfuelfinder_12345_unleaded`)
+3. Select a fuel price sensor (e.g., `sensor.shell_test_road_e10`)
 4. Set "Label mode" to "Icon"
 5. Uncheck "Focus" (prevents zooming to the station)
 6. Repeat for other stations
@@ -282,13 +305,13 @@ Fuel stations can be displayed on the Home Assistant map with gas station icons 
 ```yaml
 type: map
 entities:
-  - entity: sensor.ukfuelfinder_12345_unleaded
+  - entity: sensor.shell_test_road_e10
     label_mode: icon
     focus: false
-  - entity: sensor.ukfuelfinder_12345_diesel
+  - entity: sensor.shell_test_road_b7
     label_mode: icon
     focus: false
-  - entity: sensor.ukfuelfinder_67890_unleaded
+  - entity: sensor.tesco_extra_e10
     label_mode: icon
     focus: false
 ```
@@ -301,9 +324,30 @@ You can add multiple UK Fuel Finder entries with the same API credentials:
 - One **static** entry (e.g., monitoring stations near home)
 - Multiple **dynamic** entries (e.g., tracking different family members)
 
-Each entry gets its own set of sensors with unique entity IDs. Sensors from new entries (v1.6.0+) are automatically namespaced to avoid conflicts.
+Each entry gets its own **cheapest** sensors, named after that entry's own location: the tracked person or device for a dynamic entry, `Cheapest Fuel Prices` for a static one. **Station** sensors are named after the station itself, so two entries that see the same station want the same entity ID — the later one gets `_2` appended.
 
-**Note for upgraders:** Existing entries created before v1.6.0 keep their original sensor entity IDs unchanged. Only newly created entries use the namespaced format. This means your existing dashboards, automations, and history will continue to work without changes.
+An entity ID is assigned once, when the entity is first registered, and Home Assistant keeps it from then on: restarts and upgrades do not re-derive it, so the ID a sensor has today is the ID it keeps. A `_2` suffix only appears when a *new* entity is registered and the ID it would derive is already taken, which happens in two cases:
+
+- adding another entry on the same credentials that sees the same stations, or
+- deleting and re-adding a config entry — its sensors are created fresh and derive their IDs again.
+
+The **cheapest** sensors never collide, because they are named after the entry's own location rather than after a station. If you do want a different ID, rename the sensor in *Settings → Devices & Services → Entities*: the rename sticks and its history follows it. Home Assistant moves the sensor's long-term statistics across too, unless a statistic already exists under the ID you are renaming it to, in which case the move is skipped and the statistics graph can show a gap.
+
+Entries that share the same API credentials also share a single API client, and so
+share one OAuth token, one HTTP session and one cache. The national dataset is
+downloaded once per refresh: when two entries refresh at the same time, the second
+one is served from the shared cache instead of downloading again. This keeps you
+well inside the API's rate limits and avoids the HTTP 403 errors that two
+independent clients could trigger against one set of credentials.
+
+If a refresh fails, the last known prices stay on show and are marked with
+`data_stale: true` and `data_last_updated`. Once more than 3 refreshes in a row
+have failed (on the 4th failure) the sensors go unavailable again, and they come
+back by themselves as soon as a refresh succeeds. These last known prices are
+held **in memory only**, so restarting Home Assistant during an outage starts with
+no prices to show until the next successful fetch.
+
+**Note for upgraders:** Entries created before v1.6.0 keep the sensor entity IDs they already have, so your existing dashboards, automations and history continue to work without changes. Their unique IDs are unchanged too.
 
 ## Troubleshooting
 
@@ -332,6 +376,15 @@ Each entry gets its own set of sensors with unique entity IDs. Sensors from new 
 - Check Home Assistant logs for specific error messages
 - The integration will automatically retry on the next update cycle
 
+After a failed refresh the sensors keep showing the last known prices, marked with
+`data_stale: true`, rather than blanking out. If more than 3 refreshes in a row
+fail the sensors do go unavailable, and they recover on their own at the first
+successful refresh. The last known prices are held in memory only, so a restart
+during an outage also leaves the sensors unavailable until a refresh succeeds. If
+they stay unavailable, check `data_last_updated` and the logs — see
+[Authentication errors](#authentication-errors) if the API is rejecting your
+credentials.
+
 ### Changing settings
 
 - To change location, radius, or update interval: Click "Configure" on the integration card
@@ -354,7 +407,15 @@ pip install -r requirements-dev.txt
 
 **Run all unit tests:**
 ```bash
-pytest tests/ -v -k "not integration"
+pytest tests/ -v --ignore=tests/test_api_integration.py -k "not integration"
+```
+
+`tests/test_api_integration.py` is a standalone script rather than a pytest module — it exits immediately when API credentials are absent — so it is excluded from the test run.
+
+**Run the tests with a coverage report:**
+```bash
+pytest tests/ --ignore=tests/test_api_integration.py -k "not integration" \
+  --cov=custom_components/ukfuelfinder --cov-report=term-missing
 ```
 
 **Run specific test files:**
@@ -363,6 +424,10 @@ pytest tests/test_config_flow.py -v
 pytest tests/test_coordinator.py -v
 pytest tests/test_sensor.py -v
 pytest tests/test_init.py -v
+pytest tests/test_shared_client.py -v
+pytest tests/test_shared_download_e2e.py -v
+pytest tests/test_stale_data.py -v
+pytest tests/test_startup_blocking.py -v
 ```
 
 **Run integration tests (requires API credentials):**
@@ -374,11 +439,17 @@ pytest tests/test_integration_simple.py -v
 
 ### Test Coverage
 
-- **Config Flow**: User setup, reauthentication, reconfiguration
-- **Coordinator**: API polling, error handling, auth failures
-- **Sensors**: Entity creation, state updates, attributes
+CI runs the suite on Python 3.13 and fails the build if coverage of `custom_components/ukfuelfinder` drops below 90%. It currently sits at 96%.
+
+- **Config Flow**: User setup (static and dynamic), reauthentication, reconfiguration, and the validation branches
+- **Coordinator**: API polling, error handling, auth failures, stale-device cleanup
+- **Sensors**: Entity creation, state updates, attributes, availability, cheapest-price selection
+- **Shared client**: One API client per credential set, separate clients for different client IDs or environments, reference counting across unload, and serialised fetches
+- **Shared download**: End-to-end tests against the real `ukfuelfinder` library with only HTTP stubbed, proving the national dataset is downloaded once per credential set and the second entry reads the first entry's cache
+- **Stale data**: Last known prices kept through a failed refresh, `data_stale` set and cleared, sensors going unavailable once the tolerance is spent
+- **Startup**: Entry setup returning before the first fetch finishes, and a failing first fetch being retried
 - **Integration**: Setup, unload, entry management
-- **API Integration**: Real API calls, data validation
+- **API Integration**: Real API calls, data validation (run separately, needs credentials)
 
 ## Contributing
 

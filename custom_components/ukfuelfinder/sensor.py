@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from typing import Any
+
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -20,6 +23,25 @@ from .const import (
     LOCATION_SOURCE_STATIC,
 )
 from .coordinator import UKFuelFinderCoordinator
+
+
+def _freshness_attributes(coordinator: UKFuelFinderCoordinator) -> dict[str, Any]:
+    """Return the shared data-freshness attributes (issue #35).
+
+    ``data_stale`` is True when the last refresh failed and the value on show
+    comes from an earlier successful one. ``data_last_updated`` is when that
+    successful refresh happened.
+    """
+    last_ok = getattr(coordinator, "last_successful_update", None)
+    return {
+        "data_stale": getattr(coordinator, "data_is_stale", False) is True,
+        "data_last_updated": last_ok.isoformat() if isinstance(last_ok, datetime) else None,
+    }
+
+
+def _is_stale_tolerance_exceeded(coordinator: UKFuelFinderCoordinator) -> bool:
+    """Return True once too many refreshes in a row have failed."""
+    return getattr(coordinator, "stale_tolerance_exceeded", False) is True
 
 
 async def async_setup_entry(
@@ -173,15 +195,25 @@ class UKFuelFinderSensor(CoordinatorEntity[UKFuelFinderCoordinator], SensorEntit
             "temporary_closure": info.get("temporary_closure"),
             "permanent_closure": info.get("permanent_closure"),
             "attribution": ATTRIBUTION,
+            **_freshness_attributes(self.coordinator),
         }
 
     @property
     def available(self) -> bool:
-        """Return if entity is available."""
-        if not super().available:
+        """Return if entity is available.
+
+        Issue #35: a failed refresh must not blank out a price we already have,
+        so this depends on there being data rather than on the last refresh
+        succeeding. Once too many refreshes in a row have failed the coordinator
+        stops serving the stale data and the sensor goes unavailable again.
+        """
+        if self.coordinator.data is None:
             return False
 
-        if not self.coordinator.data or "stations" not in self.coordinator.data:
+        if _is_stale_tolerance_exceeded(self.coordinator):
+            return False
+
+        if "stations" not in self.coordinator.data:
             return False
 
         station = self.coordinator.data["stations"].get(self._station_id)
@@ -286,12 +318,21 @@ class UKFuelFinderCheapestSensor(CoordinatorEntity[UKFuelFinderCoordinator], Sen
             attrs["search_latitude"] = self.coordinator.location_manager.latitude
             attrs["search_longitude"] = self.coordinator.location_manager.longitude
 
+        attrs.update(_freshness_attributes(self.coordinator))
+
         return attrs
 
     @property
     def available(self) -> bool:
-        """Return if entity is available."""
-        if not super().available:
+        """Return if entity is available.
+
+        Issue #35: keep showing the last known cheapest price after a failed
+        refresh, until too many refreshes in a row have failed.
+        """
+        if self.coordinator.data is None:
+            return False
+
+        if _is_stale_tolerance_exceeded(self.coordinator):
             return False
 
         # Sensor is available if we can find at least one station with this fuel type
