@@ -25,7 +25,7 @@ from .const import (
     FUEL_TYPES,
     LOCATION_SOURCE_STATIC,
 )
-from .coordinator import UKFuelFinderCoordinator, _strip_entry_prefix
+from .coordinator import UKFuelFinderCoordinator
 
 
 def _freshness_attributes(coordinator: UKFuelFinderCoordinator) -> dict[str, Any]:
@@ -53,7 +53,7 @@ def _remove_station_devices(hass: HomeAssistant, entry: ConfigEntry) -> None:
     for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
         if any(
             domain == DOMAIN
-            and _strip_entry_prefix(entry.entry_id, identifier) == CHEAPEST_DEVICE_ID
+            and identifier in (CHEAPEST_DEVICE_ID, f"{entry.entry_id}_{CHEAPEST_DEVICE_ID}")
             for domain, identifier in device.identifiers
         ):
             continue
