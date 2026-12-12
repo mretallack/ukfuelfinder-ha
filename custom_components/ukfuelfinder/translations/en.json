@@ -24,7 +24,8 @@
           "extra_decimal": "Show Extra Decimal Place (3 decimal places)", 
           "cheapest_radius": "Cheapest Filter Radius (km)",
           "update_interval": "Update Interval (minutes)",
-          "fuel_types": "Fuel Types to Track"
+          "fuel_types": "Fuel Types to Track",
+          "station_sensors": "Create a Sensor for Every Station (turn off to keep only the cheapest sensors)"
         }
       },
       "location_dynamic": {
@@ -35,7 +36,8 @@
           "radius": "Search Radius (km)",
           "extra_decimal": "Show Extra Decimal Place (3 decimal places)", 
           "update_interval": "Update Interval (minutes)",
-          "fuel_types": "Fuel Types to Track"
+          "fuel_types": "Fuel Types to Track",
+          "station_sensors": "Create a Sensor for Every Station (turn off to keep only the cheapest sensors)"
         }
       },
       "reauth_confirm": {
@@ -66,7 +68,8 @@
           "extra_decimal": "Show Extra Decimal Place (3 decimal places)", 
           "cheapest_radius": "Cheapest Filter Radius (km)",
           "update_interval": "Update Interval (minutes)",
-          "fuel_types": "Fuel Types to Track"
+          "fuel_types": "Fuel Types to Track",
+          "station_sensors": "Create a Sensor for Every Station (turn off to keep only the cheapest sensors)"
         }
       },
       "reconfigure_dynamic": {
@@ -77,7 +80,8 @@
           "radius": "Search Radius (km)",
           "extra_decimal": "Show Extra Decimal Place (3 decimal places)", 
           "update_interval": "Update Interval (minutes)",
-          "fuel_types": "Fuel Types to Track"
+          "fuel_types": "Fuel Types to Track",
+          "station_sensors": "Create a Sensor for Every Station (turn off to keep only the cheapest sensors)"
         }
       }
     },

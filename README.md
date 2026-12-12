@@ -74,6 +74,7 @@ A Home Assistant custom component that integrates with the UK Government Fuel Fi
    - **Search Radius**: Distance in kilometers (0.1-50 km)
    - **Update Interval**: How often to fetch prices (5-1440 minutes)
    - **Fuel Types**: Select which fuel types to track (defaults to all)
+   - **Create a Sensor for Every Station**: Turn off to keep only the cheapest sensors, one per fuel type, instead of a sensor for every station and fuel type (defaults to on). Turning it off later through **Reconfigure** removes the station devices already created.
 
 ### Dynamic Location Tracking
 

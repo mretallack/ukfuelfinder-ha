@@ -320,3 +320,90 @@ async def test_sensor_handles_none_timestamp(hass, mock_coordinator):
 
     assert "price_last_updated" in attrs
     assert attrs["price_last_updated"] is None
+
+
+async def test_station_sensors_off_creates_only_cheapest(hass, mock_coordinator):
+    """Issue #27: with station sensors turned off only cheapest sensors are created."""
+    from custom_components.ukfuelfinder.sensor import async_setup_entry
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            "client_id": "test_id",
+            "client_secret": "test_secret",
+            "environment": "test",
+            "latitude": 51.5074,
+            "longitude": -0.1278,
+            "radius": 5.0,
+            "update_interval": 30,
+            "fuel_types": ["e10", "b7"],
+            "location_source": "static",
+            "station_sensors": False,
+        },
+    )
+    entry.add_to_hass(hass)
+    hass.data[DOMAIN] = {entry.entry_id: mock_coordinator}
+
+    entities = []
+    await async_setup_entry(hass, entry, entities.extend)
+
+    assert len(entities) == 2
+    assert not any(hasattr(e, "_station_id") for e in entities)
+
+
+async def test_station_sensors_off_removes_existing_station_devices(hass, mock_coordinator):
+    """Issue #27: turning station sensors off removes the station devices made earlier."""
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.ukfuelfinder.sensor import async_setup_entry
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            "client_id": "test_id",
+            "client_secret": "test_secret",
+            "environment": "test",
+            "latitude": 51.5074,
+            "longitude": -0.1278,
+            "radius": 5.0,
+            "update_interval": 30,
+            "fuel_types": ["e10"],
+            "location_source": "static",
+            "station_sensors": False,
+        },
+    )
+    entry.add_to_hass(hass)
+    hass.data[DOMAIN] = {entry.entry_id: mock_coordinator}
+
+    # Devices and entities left over from when station sensors were on
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    station = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, f"{entry.entry_id}_12345")}
+    )
+    cheapest = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, f"{entry.entry_id}_cheapest")}
+    )
+    station_entity = ent_reg.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{entry.entry_id}_12345_e10",
+        config_entry=entry,
+        device_id=station.id,
+    )
+    cheapest_entity = ent_reg.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{entry.entry_id}_cheapest_e10",
+        config_entry=entry,
+        device_id=cheapest.id,
+    )
+
+    await async_setup_entry(hass, entry, lambda new: None)
+    await hass.async_block_till_done()
+
+    assert dev_reg.async_get(station.id) is None
+    assert ent_reg.async_get(station_entity.entity_id) is None
+    assert dev_reg.async_get(cheapest.id) is not None
+    assert ent_reg.async_get(cheapest_entity.entity_id) is not None

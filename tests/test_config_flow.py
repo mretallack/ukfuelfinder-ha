@@ -317,6 +317,7 @@ async def test_reconfigure_dynamic_to_static(hass):
             "radius": 8.0,
             "update_interval": 60,
             "fuel_types": ["e10"],
+            "station_sensors": False,
         },
     )
 
@@ -324,6 +325,7 @@ async def test_reconfigure_dynamic_to_static(hass):
     assert result["reason"] == "reconfigure_successful"
     assert entry.data["location_source"] == "static"
     assert entry.data[CONF_LATITUDE] == 52.5
+    assert entry.data["station_sensors"] is False
 
     # The reconfigure flow reloads the entry in the background; let the reload
     # settle so teardown can unload the entry cleanly.
