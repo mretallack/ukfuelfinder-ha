@@ -8,6 +8,7 @@ from typing import Any
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -18,6 +19,8 @@ from .const import (
     CONF_EXTRA_DECIMAL,
     CONF_FUEL_TYPES,
     CONF_LOCATION_SOURCE,
+    CONF_STATION_SENSORS,
+    DEFAULT_STATION_SENSORS,
     DOMAIN,
     FUEL_TYPES,
     LOCATION_SOURCE_STATIC,
@@ -39,6 +42,24 @@ def _freshness_attributes(coordinator: UKFuelFinderCoordinator) -> dict[str, Any
     }
 
 
+def _remove_station_devices(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove this entry's station devices (issue #27).
+
+    Used when per-station sensors are turned off, so the ones created earlier do
+    not linger as unavailable entities. Home Assistant removes each device's
+    entities along with it.
+    """
+    registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+        if any(
+            domain == DOMAIN
+            and identifier in (CHEAPEST_DEVICE_ID, f"{entry.entry_id}_{CHEAPEST_DEVICE_ID}")
+            for domain, identifier in device.identifiers
+        ):
+            continue
+        registry.async_remove_device(device.id)
+
+
 def _is_stale_tolerance_exceeded(coordinator: UKFuelFinderCoordinator) -> bool:
     """Return True once too many refreshes in a row have failed."""
     return getattr(coordinator, "stale_tolerance_exceeded", False) is True
@@ -53,6 +74,9 @@ async def async_setup_entry(
     coordinator: UKFuelFinderCoordinator = hass.data[DOMAIN][entry.entry_id]
 
     known_sensors: set[tuple[str, str]] = set()
+    station_sensors = entry.data.get(CONF_STATION_SENSORS, DEFAULT_STATION_SENSORS)
+    if not station_sensors:
+        _remove_station_devices(hass, entry)
 
     def _check_new_stations() -> None:
         """Check for new stations and create sensors."""
@@ -64,8 +88,9 @@ async def async_setup_entry(
 
         new_entities = []
 
-        # Create regular station sensors (filtered by fuel type)
-        for station_id, station_data in coordinator.data["stations"].items():
+        # Create regular station sensors (filtered by fuel type), unless turned off
+        stations = coordinator.data["stations"] if station_sensors else {}
+        for station_id, station_data in stations.items():
             for fuel_type in station_data["prices"].keys():
                 # Skip unselected fuel types
                 if fuel_type not in selected_fuel_types:

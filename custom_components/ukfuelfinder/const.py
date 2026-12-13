@@ -9,6 +9,9 @@ CONF_CHEAPEST_RADIUS = "cheapest_radius"
 CONF_UPDATE_INTERVAL = "update_interval"
 CONF_FUEL_TYPES = "fuel_types"
 CONF_LOCATION_SOURCE = "location_source"
+# Issue #27: when False only the cheapest sensors are created, no per-station ones.
+CONF_STATION_SENSORS = "station_sensors"
+DEFAULT_STATION_SENSORS = True
 
 # Location source options
 LOCATION_SOURCE_STATIC = "static"

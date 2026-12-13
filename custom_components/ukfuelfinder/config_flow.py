@@ -24,10 +24,12 @@ from .const import (
     CONF_FUEL_TYPES,
     CONF_LOCATION_SOURCE,
     CONF_RADIUS,
+    CONF_STATION_SENSORS,
     CONF_UPDATE_INTERVAL,
     DEFAULT_ENVIRONMENT,
     DEFAULT_EXTRA_DECIMAL,
     DEFAULT_RADIUS,
+    DEFAULT_STATION_SENSORS,
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
     FUEL_TYPES,
@@ -166,6 +168,7 @@ class UKFuelFinderConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Optional(CONF_FUEL_TYPES, default=FUEL_TYPES): cv.multi_select(
                         {ft: ft.replace("_", " ").title() for ft in FUEL_TYPES}
                     ),
+                    vol.Optional(CONF_STATION_SENSORS, default=DEFAULT_STATION_SENSORS): bool,
                 }
             ),
             errors=errors,
@@ -235,6 +238,7 @@ class UKFuelFinderConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Optional(CONF_FUEL_TYPES, default=FUEL_TYPES): cv.multi_select(
                         {ft: ft.replace("_", " ").title() for ft in FUEL_TYPES}
                     ),
+                    vol.Optional(CONF_STATION_SENSORS, default=DEFAULT_STATION_SENSORS): bool,
                 }
             ),
             errors=errors,
@@ -366,6 +370,9 @@ class UKFuelFinderConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         ),
                         CONF_UPDATE_INTERVAL: user_input[CONF_UPDATE_INTERVAL],
                         CONF_FUEL_TYPES: user_input[CONF_FUEL_TYPES],
+                        CONF_STATION_SENSORS: user_input.get(
+                            CONF_STATION_SENSORS, DEFAULT_STATION_SENSORS
+                        ),
                         CONF_LOCATION_SOURCE: LOCATION_SOURCE_STATIC,
                     },
                 )
@@ -397,6 +404,10 @@ class UKFuelFinderConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_FUEL_TYPES,
                         default=entry.data.get(CONF_FUEL_TYPES, FUEL_TYPES),
                     ): cv.multi_select({ft: ft.replace("_", " ").title() for ft in FUEL_TYPES}),
+                    vol.Optional(
+                        CONF_STATION_SENSORS,
+                        default=entry.data.get(CONF_STATION_SENSORS, DEFAULT_STATION_SENSORS),
+                    ): bool,
                 }
             ),
             errors=errors,
@@ -430,6 +441,9 @@ class UKFuelFinderConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             CONF_RADIUS: user_input[CONF_RADIUS],
                             CONF_UPDATE_INTERVAL: user_input[CONF_UPDATE_INTERVAL],
                             CONF_FUEL_TYPES: user_input[CONF_FUEL_TYPES],
+                            CONF_STATION_SENSORS: user_input.get(
+                                CONF_STATION_SENSORS, DEFAULT_STATION_SENSORS
+                            ),
                             CONF_LOCATION_SOURCE: user_input[CONF_LOCATION_SOURCE],
                         },
                     )
@@ -457,6 +471,10 @@ class UKFuelFinderConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 CONF_FUEL_TYPES,
                 default=entry.data.get(CONF_FUEL_TYPES, FUEL_TYPES),
             ): cv.multi_select({ft: ft.replace("_", " ").title() for ft in FUEL_TYPES}),
+            vol.Optional(
+                CONF_STATION_SENSORS,
+                default=entry.data.get(CONF_STATION_SENSORS, DEFAULT_STATION_SENSORS),
+            ): bool,
         }
 
         return self.async_show_form(
