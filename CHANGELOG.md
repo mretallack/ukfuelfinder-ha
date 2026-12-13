@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.8.0] - 2026-12-13
 
 ### Added
 - Added an option to turn off per-station sensors (issue #27). With "Create a Sensor for Every Station" turned off, only the cheapest sensors are created, one per selected fuel type, instead of one sensor for every station and fuel type in the search radius. Turning it off on an existing entry through Reconfigure removes the station devices and their sensors; the cheapest sensors are kept. Defaults to on, so existing installs are unchanged.
