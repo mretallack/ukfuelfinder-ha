@@ -581,3 +581,164 @@ async def test_reconfigure_dynamic_rejects_unknown_entity(hass):
     assert result["step_id"] == "reconfigure_dynamic"
     assert result["errors"] == {"base": "entity_not_found"}
     assert entry.data["location_source"] == "person.mark"
+
+
+# ── Option storage: every setup option reaches the entry ──
+
+
+async def test_user_flow_static_saves_every_option(hass):
+    """The static setup stores environment, cheapest_radius, extra_decimal and station_sensors."""
+    with patch("ukfuelfinder.FuelFinderClient") as mock_client:
+        mock_client.return_value.get_all_pfs_info = lambda: []
+
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_CLIENT_ID: "test_id",
+                CONF_CLIENT_SECRET: "test_secret",
+                "environment": "production",
+                "location_mode": "static",
+            },
+        )
+        assert result["step_id"] == "location_static"
+
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_LATITUDE: 51.5074,
+                CONF_LONGITUDE: -0.1278,
+                "radius": 5.0,
+                "cheapest_radius": 12.5,
+                "extra_decimal": True,
+                "update_interval": 45,
+                "fuel_types": ["e10", "b7"],
+                "station_sensors": False,
+            },
+        )
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert result["data"]["environment"] == "production"
+    assert result["data"]["cheapest_radius"] == 12.5
+    assert result["data"]["extra_decimal"] is True
+    assert result["data"]["update_interval"] == 45
+    assert result["data"]["fuel_types"] == ["e10", "b7"]
+    assert result["data"]["station_sensors"] is False
+    # The location_mode selector is not part of the stored entry
+    assert "location_mode" not in result["data"]
+
+
+async def test_user_flow_dynamic_saves_station_sensors(hass):
+    """The dynamic setup stores the station-sensor option too."""
+    hass.states.async_set(
+        "person.mark", "home", {"friendly_name": "Mark", "latitude": 52.0, "longitude": -1.0}
+    )
+
+    with patch("ukfuelfinder.FuelFinderClient") as mock_client:
+        mock_client.return_value.get_all_pfs_info = lambda: []
+
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_CLIENT_ID: "test_id",
+                CONF_CLIENT_SECRET: "test_secret",
+                "environment": "test",
+                "location_mode": "dynamic",
+            },
+        )
+        assert result["step_id"] == "location_dynamic"
+
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                "location_source": "person.mark",
+                "radius": 5.0,
+                "update_interval": 30,
+                "fuel_types": ["e10"],
+                "station_sensors": False,
+            },
+        )
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert result["data"]["station_sensors"] is False
+    assert result["data"]["environment"] == "test"
+
+
+async def test_reconfigure_static_saves_cheapest_radius_and_station_sensors(hass):
+    """The static reconfigure step stores the cheapest radius and the station-sensor option."""
+    entry = _add_existing_entry(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"location_mode": "static"}
+    )
+    assert result["step_id"] == "reconfigure_static"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            CONF_LATITUDE: 51.5074,
+            CONF_LONGITUDE: -0.1278,
+            "radius": 9.0,
+            "cheapest_radius": 3.5,
+            "extra_decimal": True,
+            "update_interval": 30,
+            "fuel_types": ["e10"],
+            "station_sensors": False,
+        },
+    )
+
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data["radius"] == 9.0
+    assert entry.data["cheapest_radius"] == 3.5
+    assert entry.data["extra_decimal"] is True
+    assert entry.data["station_sensors"] is False
+
+    # The reconfigure flow reloads the entry in the background; let the reload
+    # settle so teardown can unload the entry cleanly.
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_duplicate_static_entry_aborts(hass):
+    """A second static entry on the same client id and coordinates is refused."""
+    with patch("ukfuelfinder.FuelFinderClient") as mock_client:
+        mock_client.return_value.get_all_pfs_info = lambda: []
+
+        async def _run_static_flow():
+            result = await hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": config_entries.SOURCE_USER}
+            )
+            result = await hass.config_entries.flow.async_configure(
+                result["flow_id"],
+                {
+                    CONF_CLIENT_ID: "dupe_id",
+                    CONF_CLIENT_SECRET: "dupe_secret",
+                    "environment": "test",
+                    "location_mode": "static",
+                },
+            )
+            return await hass.config_entries.flow.async_configure(
+                result["flow_id"],
+                {
+                    CONF_LATITUDE: 51.5074,
+                    CONF_LONGITUDE: -0.1278,
+                    "radius": 5.0,
+                    "update_interval": 30,
+                    "fuel_types": ["e10"],
+                },
+            )
+
+        first = await _run_static_flow()
+        assert first["type"] == FlowResultType.CREATE_ENTRY
+
+        second = await _run_static_flow()
+        assert second["type"] == FlowResultType.ABORT
+        assert second["reason"] == "already_configured"
