@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.8.1] - 2026-12-21
+
+### Fixed
+- Fixed issue #41 where stations that came back into range never got their sensors back. When a station was out of range for two updates in a row, its device was removed and Home Assistant removed its sensors with it, but the sensor platform still held those stations in its "already created" list, so it never made the sensors again. The coordinator now records which stations it removed, and the sensor platform forgets those stations, so the sensors are created again when the station comes back. Reloading the entry was the only workaround before this.
+
 ## [1.8.0] - 2026-12-13
 
 ### Added
