@@ -45,9 +45,10 @@ Thank you for your interest in contributing to the UK Fuel Finder Home Assistant
 - Add tests for new functionality
 - Ensure all tests pass:
   ```bash
-  pytest
+  PYTHONPATH=. pytest tests/ --ignore=tests/test_api_integration.py -k "not integration"
   ```
-- Aim for >80% code coverage
+- CI enforces at least 90% coverage of `custom_components/ukfuelfinder`, so add tests with your change
+- Run `black custom_components tests` and `isort custom_components tests` before you push; CI checks both
 
 ## Pull Request Process
 
