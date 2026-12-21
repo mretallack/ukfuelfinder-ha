@@ -122,45 +122,34 @@ except Exception as e:
     traceback.print_exc()
     sys.exit(1)
 
-# Test 3: Check for Wool Bovington station
+# Test 3: Look up the stations around a fixed test point
 print("\n" + "=" * 60)
-print("TEST 3: Search for Wool Bovington station")
+print("TEST 3: Stations around a fixed test point")
 print("=" * 60)
 
 try:
-    # Wool, Dorset coordinates (approximate)
+    # A fixed rural test point, away from any large town
     results = client.search_by_location(latitude=50.6833, longitude=-2.2167, radius_km=5.0)
-    print(f"✅ Found {len(results)} stations near Wool, Dorset")
+    print(f"✅ Found {len(results)} stations near the test point")
 
-    wool_stations = [
-        s
-        for d, s in results
-        if "wool" in s.trading_name.lower() or "bovington" in s.trading_name.lower()
-    ]
+    if not results:
+        print("   No stations found at the test point")
 
-    if wool_stations:
-        print(f"\n🎯 Found Wool/Bovington station(s):")
-        for station in wool_stations:
-            print(f"\n   {station.trading_name}")
-            print(f"   Brand: {station.brand_name}")
-            print(f"   Address: {station.location.address_line_1}, {station.location.city}")
+    for distance, station in results:
+        print(f"\n   {station.trading_name} ({distance:.2f}km)")
+        print(f"   Brand: {station.brand_name}")
+        print(f"   Address: {station.location.address_line_1}, {station.location.city}")
 
-            # Get prices for this station
-            for pfs in pfs_list:
-                if pfs.node_id == station.node_id:
-                    print(f"   Prices:")
-                    for fp in pfs.fuel_prices:
-                        if fp.price:
-                            print(
-                                f"      {fp.fuel_type}: {fp.price}p (updated: {fp.price_last_updated})"
-                            )
-                    break
-    else:
-        print("   No stations found with 'Wool' or 'Bovington' in name")
-        print(f"   Showing nearest 3 stations:")
-        for i, (distance, station) in enumerate(results[:3], 1):
-            print(f"   {i}. {station.trading_name} ({distance:.2f}km)")
-
+        # Get prices for this station
+        for pfs in pfs_list:
+            if pfs.node_id == station.node_id:
+                print("   Prices:")
+                for fp in pfs.fuel_prices:
+                    if fp.price:
+                        print(
+                            f"      {fp.fuel_type}: {fp.price}p (updated: {fp.price_last_updated})"
+                        )
+                break
 except Exception as e:
     print(f"❌ Error: {e}")
     import traceback
