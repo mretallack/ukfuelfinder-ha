@@ -65,6 +65,10 @@ class UKFuelFinderCoordinator(DataUpdateCoordinator):
         self.config_entry = None  # Set by __init__.py after coordinator creation
         self.previous_stations: set[str] = set()
         self.missing_stations: dict[str, int] = {}  # station_id -> missing_count
+        # Station ids whose device this coordinator removed as stale. The sensor
+        # platform reads this to forget the sensors it made for them, so they are
+        # made again if the station comes back (issue #41).
+        self.removed_stations: set[str] = set()
         self.location_manager: LocationManager | None = None
 
         # Issue #35: freshness bookkeeping for the last known good prices.
@@ -348,6 +352,7 @@ class UKFuelFinderCoordinator(DataUpdateCoordinator):
                             )
                         if device:
                             device_registry.async_remove_device(device.id)
+                            self.removed_stations.add(station_id)
                             _LOGGER.info(
                                 "Removed stale station %s after %d update cycles",
                                 station_id,

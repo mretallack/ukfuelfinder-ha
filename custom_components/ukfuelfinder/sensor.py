@@ -83,6 +83,15 @@ async def async_setup_entry(
         if not coordinator.data or "stations" not in coordinator.data:
             return
 
+        # Issue #41: when the coordinator removes a station that has been out of
+        # range for two updates in a row, Home Assistant removes its device and
+        # with it the sensors made for that station. Forget those keys, so the
+        # sensors are made again if the station comes back into range.
+        removed = getattr(coordinator, "removed_stations", None) or ()
+        if removed:
+            forgotten = {key for key in known_sensors if key[0] in removed}
+            known_sensors.difference_update(forgotten)
+
         # Get selected fuel types from config (default to all for backward compatibility)
         selected_fuel_types = entry.data.get(CONF_FUEL_TYPES, FUEL_TYPES)
 

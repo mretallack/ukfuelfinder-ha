@@ -72,6 +72,8 @@ A Home Assistant custom component that integrates with the UK Government Fuel Fi
    - **Latitude**: Your location latitude (only shown for static mode)
    - **Longitude**: Your location longitude (only shown for static mode)
    - **Search Radius**: Distance in kilometers (0.1-50 km)
+   - **Cheapest Filter Radius**: Only stations within this distance are considered when picking the cheapest price for a fuel type (0.1-50 km). If no station that close sells the fuel, the search radius is used instead
+   - **Show Extra Decimal Place**: Show prices to three decimal places instead of two (defaults to off)
    - **Update Interval**: How often to fetch prices (5-1440 minutes)
    - **Fuel Types**: Select which fuel types to track (defaults to all)
    - **Create a Sensor for Every Station**: Turn off to keep only the cheapest sensors, one per fuel type, instead of a sensor for every station and fuel type (defaults to on). Turning it off later through **Reconfigure** removes the station devices already created.
@@ -99,7 +101,7 @@ You can change your settings at any time:
 
 1. Go to **Settings** → **Devices & Services**
 2. Find "UK Fuel Finder" and click **Configure**
-3. Update any settings (location source, radius, update interval, fuel types)
+3. Update any settings (location source, radius, cheapest filter radius, update interval, fuel types, the extra decimal place, and whether to create a sensor for every station)
 4. Click **Submit** - the integration will reload with new settings
 
 ## Usage
@@ -429,7 +431,10 @@ pytest tests/test_shared_client.py -v
 pytest tests/test_shared_download_e2e.py -v
 pytest tests/test_stale_data.py -v
 pytest tests/test_startup_blocking.py -v
+pytest tests/test_station_sensor_lifecycle.py -v
 ```
+
+The full list of test files, and what each one covers, is in [TESTING.md](TESTING.md).
 
 **Run integration tests (requires API credentials):**
 ```bash
@@ -440,11 +445,13 @@ pytest tests/test_integration_simple.py -v
 
 ### Test Coverage
 
-CI runs the suite on Python 3.13 and fails the build if coverage of `custom_components/ukfuelfinder` drops below 90%. It currently sits at 96%.
+CI runs the suite on Python 3.13 and fails the build if coverage of `custom_components/ukfuelfinder` drops below 90%. It currently sits at about 97%.
 
 - **Config Flow**: User setup (static and dynamic), reauthentication, reconfiguration, and the validation branches
 - **Coordinator**: API polling, error handling, auth failures, stale-device cleanup
 - **Sensors**: Entity creation, state updates, attributes, availability, cheapest-price selection
+- **Station sensors**: One sensor per priced fuel type, the device removed after two missed updates, and the sensors being made again when a station comes back
+- **Location**: Static and dynamic coordinate resolution, the fallbacks, and debouncing
 - **Shared client**: One API client per credential set, separate clients for different client IDs or environments, reference counting across unload, and serialised fetches
 - **Shared download**: End-to-end tests against the real `ukfuelfinder` library with only HTTP stubbed, proving the national dataset is downloaded once per credential set and the second entry reads the first entry's cache
 - **Stale data**: Last known prices kept through a failed refresh, `data_stale` set and cleared, sensors going unavailable once the tolerance is spent
@@ -490,9 +497,18 @@ To create a new release:
    See CHANGELOG.md for full details."
    ```
 
-5. **Push to GitHub:**
+5. **Push the release:**
+
+   `main` is protected, so the release goes up as a branch and a pull request:
+
    ```bash
-   git push origin main
+   git push origin release/x.y.z
+   gh pr create --base main --head release/x.y.z --title "Release x.y.z"
+   ```
+
+   Once the pull request is merged, push the tag:
+
+   ```bash
    git push origin vx.y.z
    ```
 
