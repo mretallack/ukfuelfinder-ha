@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.8.2] - 2026-12-27
+
+### Fixed
+- Fixed issue #44 where a station that had once been removed and come back made Home Assistant log `Platform ukfuelfinder does not generate unique IDs` on every update, once per station. The record of removed stations added in 1.8.1 was never cleared, so from the moment a station had come back the sensor platform forgot it again on every update and tried to make its sensors again; Home Assistant refused each duplicate and logged an error. The record is now read once and cleared, so each removal is acted on once. Prices and entities were never affected, so this was log noise only.
+
 ## [1.8.1] - 2026-12-21
 
 ### Fixed
