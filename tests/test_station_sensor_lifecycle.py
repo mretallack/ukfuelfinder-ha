@@ -14,10 +14,14 @@ Assistant made, not stand-ins.
 
 The tests named ``..._gets_its_sensors_back`` fail until #41 is fixed. They are
 the reproduction, and they are meant to fail on the branch that adds them.
+
+The last two tests cover issue #44: acting on a removal once instead of on
+every update, so a station that has come back is not re-made over and over.
 """
 
 from __future__ import annotations
 
+import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -324,3 +328,71 @@ async def test_reloading_the_entry_brings_the_sensors_back(hass, client):
     await hass.async_block_till_done(wait_background_tasks=True)
 
     assert sorted(_station_sensors(hass, entry, STATION_A)) == ["e10"]
+
+
+# ── A removal must be acted on once, not on every update (issue #44) ──
+
+
+async def test_a_returning_station_is_only_given_sensors_once(hass, client, caplog):
+    """Issue #44: the coordinator's removal list must be read once, then cleared.
+
+    The #41 fix has the coordinator record the stations whose device it removed
+    and the platform forget those stations. The record was never cleared, so from
+    the moment a station came back the platform forgot it again on every update
+    and tried to make its sensors again. Home Assistant refused each duplicate and
+    logged an error, once per station per update, which filled the reporter's log.
+    """
+    entry = _entry(fuel_types=["e10", "b7"])
+    _serve(client, _station(STATION_A, "Station A", {"E10": 145.9, "B7": 155.9}))
+
+    await _start(hass, entry)
+    assert sorted(_station_sensors(hass, entry, STATION_A)) == ["b7", "e10"]
+
+    # Out of range for two updates: the device goes, and its sensors with it.
+    _serve(client)
+    await _refresh(hass, entry)
+    await _refresh(hass, entry)
+    assert _station_sensors(hass, entry, STATION_A) == {}
+
+    # Back in range, then three more updates with it still in range.
+    _serve(client, _station(STATION_A, "Station A", {"E10": 145.9, "B7": 155.9}))
+    with caplog.at_level(logging.ERROR):
+        await _refresh(hass, entry)
+        assert sorted(_station_sensors(hass, entry, STATION_A)) == ["b7", "e10"]
+        await _refresh(hass, entry)
+        await _refresh(hass, entry)
+
+    assert "does not generate unique IDs" not in caplog.text
+    assert sorted(_station_sensors(hass, entry, STATION_A)) == ["b7", "e10"]
+    assert not hass.data[DOMAIN][entry.entry_id].removed_stations
+
+
+async def test_a_station_removed_twice_still_gets_its_sensors_back_each_time(hass, client, caplog):
+    """The one-shot record must still fire on a second removal.
+
+    Clearing the record after it is read must not lose a later removal, or #41
+    would come back for any station that goes away a second time.
+    """
+    entry = _entry(fuel_types=["e10"])
+    home = _station(STATION_A, "Station A", {"E10": 145.9})
+    _serve(client, home)
+
+    await _start(hass, entry)
+    assert sorted(_station_sensors(hass, entry, STATION_A)) == ["e10"]
+
+    for _ in range(2):
+        # Away for two updates, then home again.
+        _serve(client)
+        await _refresh(hass, entry)
+        await _refresh(hass, entry)
+        assert _station_sensors(hass, entry, STATION_A) == {}
+        assert _station_device(hass, entry, STATION_A) is None
+
+        _serve(client, home)
+        await _refresh(hass, entry)
+        assert sorted(_station_sensors(hass, entry, STATION_A)) == ["e10"]
+
+    with caplog.at_level(logging.ERROR):
+        await _refresh(hass, entry)
+
+    assert "does not generate unique IDs" not in caplog.text
