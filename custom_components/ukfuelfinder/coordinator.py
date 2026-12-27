@@ -67,7 +67,9 @@ class UKFuelFinderCoordinator(DataUpdateCoordinator):
         self.missing_stations: dict[str, int] = {}  # station_id -> missing_count
         # Station ids whose device this coordinator removed as stale. The sensor
         # platform reads this to forget the sensors it made for them, so they are
-        # made again if the station comes back (issue #41).
+        # made again if the station comes back (issue #41). It is read once per
+        # removal, through take_removed_stations(), so a station that has come
+        # back is not made again on every later update (issue #44).
         self.removed_stations: set[str] = set()
         self.location_manager: LocationManager | None = None
 
@@ -98,6 +100,17 @@ class UKFuelFinderCoordinator(DataUpdateCoordinator):
         if self._owns_client:
             async_release_client(self.hass, self.entry_data)
             self._owns_client = False
+
+    def take_removed_stations(self) -> set[str]:
+        """Return the stations removed since the last call, and forget them.
+
+        The sensor platform calls this to find the stations whose sensors it has
+        to make again. Reading the set clears it, so each removal is acted on
+        once instead of on every update (issue #44).
+        """
+        removed = self.removed_stations
+        self.removed_stations = set()
+        return removed
 
     @property
     def data_is_stale(self) -> bool:
