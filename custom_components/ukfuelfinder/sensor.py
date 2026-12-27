@@ -86,8 +86,10 @@ async def async_setup_entry(
         # Issue #41: when the coordinator removes a station that has been out of
         # range for two updates in a row, Home Assistant removes its device and
         # with it the sensors made for that station. Forget those keys, so the
-        # sensors are made again if the station comes back into range.
-        removed = getattr(coordinator, "removed_stations", None) or ()
+        # sensors are made again if the station comes back into range. Reading
+        # the list clears it, so each removal is acted on once and the sensors
+        # are not made again on every later update (issue #44).
+        removed = coordinator.take_removed_stations()
         if removed:
             forgotten = {key for key in known_sensors if key[0] in removed}
             known_sensors.difference_update(forgotten)
